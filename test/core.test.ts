@@ -204,6 +204,7 @@ test("POST /gitlab returns 202 and feeds the normalized envelope", async () => {
     source: "gitlab",
     subject: "group/project!123",
     payload: MR_HOOK,
+    repo: { path: "group/project" },
   });
 });
 

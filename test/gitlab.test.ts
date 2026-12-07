@@ -50,6 +50,7 @@ test("normalizes merge_request.opened to the envelope contract", () => {
     source: "gitlab",
     subject: "group/project!123",
     payload: MR_HOOK,
+    repo: { path: "group/project" },
   });
 });
 
@@ -80,6 +81,29 @@ test("refuses a malformed revision", () => {
     native_id: "evt-1", event: "merge_request.updated", occurred_at: "2026-10-23T06:59:00+00:00",
     source: "gitlab", subject: "group/project!123", payload: {}, revision: { kind: "git" } as any,
   }), /revision.value is invalid/);
+});
+
+test("carries what GitLab knows about the repository and the object", () => {
+  const hook = {
+    object_kind: "merge_request",
+    project: { path_with_namespace: "olap/materialize", git_http_url: "https://git.example/olap/materialize.git", name: "materialize" },
+    object_attributes: { iid: 113, action: "update", updated_at: "2026-10-23 06:59:00 UTC", url: "https://git.example/olap/materialize/-/merge_requests/113" },
+  };
+  const envelope = gitlab.normalize({ "x-gitlab-event": "Merge Request Hook" }, body(hook), hook);
+  assert.deepEqual(envelope.toJSON().repo, {
+    path: "olap/materialize", url: "https://git.example/olap/materialize.git", name: "materialize",
+  });
+  assert.deepEqual(envelope.toJSON().attachments, [
+    { kind: "object", url: "https://git.example/olap/materialize/-/merge_requests/113" },
+  ]);
+  // An event about nothing in particular carries neither.
+  assert.equal(gitlab.normalize({}, body({ object_kind: "push" }), { object_kind: "push" }).toJSON().repo, undefined);
+});
+
+test("refuses malformed repo facts and attachments", () => {
+  const base = { native_id: "evt-1", event: "merge_request.updated", occurred_at: "2026-10-23T06:59:00+00:00", source: "gitlab", subject: "g/p!1", payload: {} };
+  assert.throws(() => new Envelope({ ...base, repo: { path: 42 } as any }), /repo.path is invalid/);
+  assert.throws(() => new Envelope({ ...base, attachments: [{ kind: "mr" }] as any }), /attachment needs a kind and a url/);
 });
 
 test("normalizes push with the object/action event contract", () => {

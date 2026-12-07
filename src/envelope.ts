@@ -10,6 +10,20 @@ export interface Revision {
   ref?: string;
 }
 
+/** What the source knows about the repository the event is about. */
+export interface RepoFacts {
+  url?: string;
+  path?: string;
+  name?: string;
+}
+
+/** A reference the source already has (an MR, an issue, a note, a diff); the body stays in payload. */
+export interface Attachment {
+  kind: string;
+  url: string;
+  title?: string;
+}
+
 export interface EnvelopeInit {
   native_id: string;
   event: string;
@@ -18,6 +32,8 @@ export interface EnvelopeInit {
   subject: string;
   payload: JsonObject;
   revision?: Revision;
+  repo?: RepoFacts;
+  attachments?: Attachment[];
 }
 
 export class EnvelopeError extends Error {
@@ -35,6 +51,8 @@ export class Envelope {
   readonly subject: string;
   readonly payload: JsonObject;
   readonly revision?: Revision;
+  readonly repo?: RepoFacts;
+  readonly attachments?: Attachment[];
 
   constructor(init: EnvelopeInit) {
     for (const field of NONEMPTY_FIELDS) {
@@ -54,6 +72,10 @@ export class Envelope {
     this.subject = init.subject;
     this.payload = init.payload;
     if (init.revision !== undefined) this.revision = parseRevision(init.revision);
+    const repo = parseRepo(init.repo);
+    if (repo) this.repo = repo;
+    const attachments = parseAttachments(init.attachments);
+    if (attachments) this.attachments = attachments;
   }
 
   metadata(): { subject: string; source: string } {
@@ -69,6 +91,8 @@ export class Envelope {
       subject: this.subject,
       payload: this.payload,
       ...(this.revision ? { revision: this.revision } : {}),
+      ...(this.repo ? { repo: this.repo } : {}),
+      ...(this.attachments ? { attachments: this.attachments } : {}),
     };
   }
 }
@@ -96,6 +120,36 @@ export function parseTimestamp(value: string): string {
     .toISOString()
     .replace(/\.000Z$/, "+00:00")
     .replace(/Z$/, "+00:00");
+}
+
+function parseRepo(value: unknown): RepoFacts | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isJsonObject(value)) throw new EnvelopeError("repo must be a JSON object");
+  const out: RepoFacts = {};
+  for (const key of ["url", "path", "name"] as const) {
+    const field = value[key];
+    if (field === undefined || field === null) continue;
+    if (typeof field !== "string" || field === "" || field.length > 500) {
+      throw new EnvelopeError(`repo.${key} is invalid`);
+    }
+    out[key] = field;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function parseAttachments(value: unknown): Attachment[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.length > 20) throw new EnvelopeError("attachments must be a list of at most 20");
+  return value.map((item) => {
+    if (!isJsonObject(item) || typeof item.kind !== "string" || !/^[a-z][a-z0-9_-]{0,31}$/.test(item.kind)
+      || typeof item.url !== "string" || item.url === "" || item.url.length > 1000) {
+      throw new EnvelopeError("attachment needs a kind and a url");
+    }
+    if (item.title !== undefined && (typeof item.title !== "string" || item.title.length > 300)) {
+      throw new EnvelopeError("attachment title is invalid");
+    }
+    return item.title === undefined ? { kind: item.kind, url: item.url } : { kind: item.kind, url: item.url, title: item.title };
+  });
 }
 
 function parseRevision(value: unknown): Revision {

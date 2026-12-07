@@ -6,7 +6,9 @@ import {
   EnvelopeError,
   isJsonObject,
   parseTimestamp,
+  type Attachment,
   type JsonObject,
+  type RepoFacts,
   type Revision,
 } from "../envelope.js";
 
@@ -55,7 +57,28 @@ export function normalize(
     subject: subject(kind, document, attrs),
     payload: document,
     revision: revisionOf(kind, document, attrs),
+    ...repoFacts(document, attrs),
   });
+}
+
+/** What GitLab knows: the repository, and the URLs of the object the event is about. */
+function repoFacts(document: JsonObject, attrs: JsonObject): { repo?: RepoFacts; attachments?: Attachment[] } {
+  const project = isJsonObject(document.project) ? document.project : {};
+  const repo: RepoFacts = {};
+  for (const [key, field] of [["path", "path_with_namespace"], ["url", "git_http_url"], ["name", "name"]] as const) {
+    const value = stringValue(project[field]);
+    if (value) repo[key] = value;
+  }
+  const attachments: Attachment[] = [];
+  const objectUrl = stringValue(attrs.url);
+  if (objectUrl) attachments.push({ kind: "object", url: objectUrl });
+  const mergeRequest = isJsonObject(document.merge_request) ? document.merge_request : null;
+  const mergeRequestUrl = mergeRequest ? stringValue(mergeRequest.web_url) : "";
+  if (mergeRequestUrl && mergeRequestUrl !== objectUrl) attachments.push({ kind: "mr", url: mergeRequestUrl });
+  const out: { repo?: RepoFacts; attachments?: Attachment[] } = {};
+  if (Object.keys(repo).length) out.repo = repo;
+  if (attachments.length) out.attachments = attachments;
+  return out;
 }
 
 /** The head a merge request or push is at, when the payload says so. */
