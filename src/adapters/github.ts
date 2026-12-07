@@ -7,6 +7,7 @@ import {
   isJsonObject,
   parseTimestamp,
   type JsonObject,
+  type Revision,
 } from "../envelope.js";
 
 export const NAME = "github";
@@ -55,7 +56,25 @@ export function normalize(
     source: NAME,
     subject: subject(hook, document),
     payload: document,
+    revision: revisionOf(hook, document),
   });
+}
+
+/** The head a pull request or push is at, when the payload says so. A comment on a pull
+ *  request carries no head, so it declares no revision. */
+function revisionOf(hook: string, document: JsonObject): Revision | undefined {
+  if (hook === "pull_request" || hook === "pull_request_review" || hook === "pull_request_review_comment") {
+    const pull = isJsonObject(document.pull_request) ? document.pull_request : null;
+    const head = pull && isJsonObject(pull.head) ? pull.head : null;
+    return gitRevision(head ? stringValue(head.sha) : "", head ? stringValue(head.ref) : "");
+  }
+  if (hook === "push") return gitRevision(stringValue(document.after), stringValue(document.ref));
+  return undefined;
+}
+
+function gitRevision(value: string, ref: string): Revision | undefined {
+  if (!value) return undefined;
+  return ref ? { kind: "git", value, ref } : { kind: "git", value };
 }
 
 function header(headers: IncomingHttpHeaders, name: string): string | undefined {

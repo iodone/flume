@@ -2,6 +2,14 @@ const NONEMPTY_FIELDS = ["native_id", "event", "source", "subject"] as const;
 
 export type JsonObject = Record<string, unknown>;
 
+/** What version of the thing an event talks about. The source names the semantics; the
+ *  consumer only compares two revisions of the same kind. */
+export interface Revision {
+  kind: string;
+  value: string;
+  ref?: string;
+}
+
 export interface EnvelopeInit {
   native_id: string;
   event: string;
@@ -9,6 +17,7 @@ export interface EnvelopeInit {
   source: string;
   subject: string;
   payload: JsonObject;
+  revision?: Revision;
 }
 
 export class EnvelopeError extends Error {
@@ -25,6 +34,7 @@ export class Envelope {
   readonly source: string;
   readonly subject: string;
   readonly payload: JsonObject;
+  readonly revision?: Revision;
 
   constructor(init: EnvelopeInit) {
     for (const field of NONEMPTY_FIELDS) {
@@ -43,6 +53,7 @@ export class Envelope {
     this.source = init.source;
     this.subject = init.subject;
     this.payload = init.payload;
+    if (init.revision !== undefined) this.revision = parseRevision(init.revision);
   }
 
   metadata(): { subject: string; source: string } {
@@ -57,6 +68,7 @@ export class Envelope {
       source: this.source,
       subject: this.subject,
       payload: this.payload,
+      ...(this.revision ? { revision: this.revision } : {}),
     };
   }
 }
@@ -84,6 +96,23 @@ export function parseTimestamp(value: string): string {
     .toISOString()
     .replace(/\.000Z$/, "+00:00")
     .replace(/Z$/, "+00:00");
+}
+
+function parseRevision(value: unknown): Revision {
+  if (!isJsonObject(value)) throw new EnvelopeError("revision must be a JSON object");
+  const kind = value.kind;
+  const current = value.value;
+  const ref = value.ref;
+  if (typeof kind !== "string" || !/^[a-z][a-z0-9_-]{0,31}$/.test(kind)) {
+    throw new EnvelopeError("revision.kind is invalid");
+  }
+  if (typeof current !== "string" || current === "" || current.length > 200) {
+    throw new EnvelopeError("revision.value is invalid");
+  }
+  if (ref !== undefined && (typeof ref !== "string" || ref.length > 200)) {
+    throw new EnvelopeError("revision.ref is invalid");
+  }
+  return ref === undefined ? { kind, value: current } : { kind, value: current, ref };
 }
 
 export function isJsonObject(value: unknown): value is JsonObject {

@@ -53,6 +53,35 @@ test("normalizes merge_request.opened to the envelope contract", () => {
   });
 });
 
+test("declares the head a merge request is at, and the note on it", () => {
+  const opened = structuredClone(MR_HOOK) as any;
+  opened.object_attributes.last_commit = { id: "814d388a6d8bed0a2c168704b8037305d28b0cfb" };
+  opened.object_attributes.source_branch = "feat/mill-proxy-account-auth";
+  const fromMr = gitlab.normalize({ "x-gitlab-event": "Merge Request Hook" }, body(opened), opened);
+  assert.deepEqual(fromMr.toJSON().revision, {
+    kind: "git", value: "814d388a6d8bed0a2c168704b8037305d28b0cfb", ref: "feat/mill-proxy-account-auth",
+  });
+
+  const note = {
+    object_kind: "note",
+    project: { path_with_namespace: "group/project" },
+    object_attributes: { noteable_type: "MergeRequest", note: "pushed", updated_at: "2026-10-23 06:59:00 UTC" },
+    merge_request: { iid: 123, last_commit: { id: "95351f89" }, source_branch: "feat/x" },
+  };
+  const fromNote = gitlab.normalize({ "x-gitlab-event": "Note Hook" }, body(note), note);
+  assert.deepEqual(fromNote.toJSON().revision, { kind: "git", value: "95351f89", ref: "feat/x" });
+
+  // 没有版本概念的事件不带 revision，toJSON 的形状也不变。
+  assert.equal(gitlab.normalize({}, body(MR_HOOK), MR_HOOK).toJSON().revision, undefined);
+});
+
+test("refuses a malformed revision", () => {
+  assert.throws(() => new Envelope({
+    native_id: "evt-1", event: "merge_request.updated", occurred_at: "2026-10-23T06:59:00+00:00",
+    source: "gitlab", subject: "group/project!123", payload: {}, revision: { kind: "git" } as any,
+  }), /revision.value is invalid/);
+});
+
 test("normalizes push with the object/action event contract", () => {
   const push = {
     object_kind: "push",

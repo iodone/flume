@@ -38,6 +38,24 @@ test("adapter exposes the four-symbol contract", () => {
   assert.equal(typeof github.normalize, "function");
 });
 
+test("declares the head a pull request or push is at, and nothing for a comment", () => {
+  const opened = structuredClone(PULL_REQUEST_HOOK) as any;
+  opened.pull_request.head = { sha: "814d388a6d8bed0a2c168704b8037305d28b0cfb", ref: "feat/mill-proxy-account-auth" };
+  const fromPull = github.normalize({ "x-github-event": "pull_request" }, body(opened), opened);
+  assert.deepEqual(fromPull.toJSON().revision, {
+    kind: "git", value: "814d388a6d8bed0a2c168704b8037305d28b0cfb", ref: "feat/mill-proxy-account-auth",
+  });
+
+  const push = { after: "95351f89", ref: "refs/heads/main", repository: { full_name: "owner/repo", pushed_at: "2026-10-23T06:57:00Z" } };
+  const fromPush = github.normalize({ "x-github-event": "push" }, body(push), push);
+  assert.deepEqual(fromPush.toJSON().revision, { kind: "git", value: "95351f89", ref: "refs/heads/main" });
+
+  // A comment carries no head, so it declares no revision.
+  const comment = { action: "created", issue: { number: 42, pull_request: { url: "https://api/x" } }, repository: { full_name: "owner/repo", pushed_at: "2026-10-23T06:57:00Z" } };
+  const fromComment = github.normalize({ "x-github-event": "issue_comment" }, body(comment), comment);
+  assert.equal(fromComment.toJSON().revision, undefined);
+});
+
 test("verifies a SHA-256 webhook signature", () => {
   const raw = body(PULL_REQUEST_HOOK);
   assert.equal(
