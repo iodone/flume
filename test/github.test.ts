@@ -89,6 +89,7 @@ test("normalizes pull_request.opened to the envelope contract", () => {
     source: "github",
     subject: "owner/repo#42",
     payload: PULL_REQUEST_HOOK,
+    repo: { path: "owner/repo" },
   });
 });
 

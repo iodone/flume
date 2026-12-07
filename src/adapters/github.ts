@@ -6,7 +6,9 @@ import {
   EnvelopeError,
   isJsonObject,
   parseTimestamp,
+  type Attachment,
   type JsonObject,
+  type RepoFacts,
   type Revision,
 } from "../envelope.js";
 
@@ -57,7 +59,26 @@ export function normalize(
     subject: subject(hook, document),
     payload: document,
     revision: revisionOf(hook, document),
+    ...repoFacts(document),
   });
+}
+
+/** What GitHub knows: the repository, and the URL of the object the event is about. */
+function repoFacts(document: JsonObject): { repo?: RepoFacts; attachments?: Attachment[] } {
+  const repository = isJsonObject(document.repository) ? document.repository : {};
+  const repo: RepoFacts = {};
+  for (const [key, field] of [["path", "full_name"], ["url", "clone_url"], ["name", "name"]] as const) {
+    const value = stringValue(repository[field]);
+    if (value) repo[key] = value;
+  }
+  const detail = isJsonObject(document.pull_request) ? document.pull_request
+    : isJsonObject(document.issue) ? document.issue
+    : isJsonObject(document.workflow_run) ? document.workflow_run : {};
+  const url = stringValue(detail.html_url);
+  const out: { repo?: RepoFacts; attachments?: Attachment[] } = {};
+  if (Object.keys(repo).length) out.repo = repo;
+  if (url) out.attachments = [{ kind: "object", url }];
+  return out;
 }
 
 /** The head a pull request or push is at, when the payload says so. A comment on a pull
