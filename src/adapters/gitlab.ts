@@ -7,6 +7,7 @@ import {
   isJsonObject,
   parseTimestamp,
   type JsonObject,
+  type Revision,
 } from "../envelope.js";
 
 export const NAME = "gitlab";
@@ -53,7 +54,27 @@ export function normalize(
     source: NAME,
     subject: subject(kind, document, attrs),
     payload: document,
+    revision: revisionOf(kind, document, attrs),
   });
+}
+
+/** The head a merge request or push is at, when the payload says so. */
+function revisionOf(kind: string, document: JsonObject, attrs: JsonObject): Revision | undefined {
+  const mergeRequest = kind === "merge_request"
+    ? attrs
+    : isJsonObject(document.merge_request) ? document.merge_request : null;
+  if (mergeRequest) {
+    const lastCommit = isJsonObject(mergeRequest.last_commit) ? stringValue(mergeRequest.last_commit.id) : "";
+    const diffRefs = isJsonObject(mergeRequest.diff_refs) ? stringValue(mergeRequest.diff_refs.head_sha) : "";
+    return gitRevision(lastCommit || diffRefs, stringValue(mergeRequest.source_branch));
+  }
+  if (kind === "push") return gitRevision(stringValue(attrs.checkout_sha) || stringValue(attrs.after), stringValue(attrs.ref));
+  return undefined;
+}
+
+function gitRevision(value: string, ref: string): Revision | undefined {
+  if (!value) return undefined;
+  return ref ? { kind: "git", value, ref } : { kind: "git", value };
 }
 
 function header(headers: IncomingHttpHeaders, name: string): string | undefined {
